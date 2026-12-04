@@ -49,15 +49,13 @@ image, field_hz, effective_hz, info = correct(
 
 The portable entry point chooses the shell count from the readout with 0.6 ms spacing. The residual fit uses eligible shells with effective times of at least 1 ms. Check the recorded shell count and update history, especially on short readouts. The software is for research and has been evaluated on phantom and breast 3D cones data. Pediatric scans and other acquisitions need their own validation. Full 3D volumes can take substantial memory and CPU time.
 
-## Examples from the ISMRM abstract
+## Recent breast MRI examples
 
-**Phantom** · uncorrected, ISC, measured-field conjugate-phase correction
+The presentation panels use susceptibility-initialized ISC. The portable quickstart uses zero initialization.
 
-![Phantom correction comparison](assets/phantom-example.png)
+![Matched breast MRI patches in volunteers V4 and V3, comparing uncorrected images, autofocus, ISC, and measured-field conjugate-phase correction](assets/isc-presentation-boundaries.png)
 
-**Breast patches** · uncorrected, ISC, measured-field conjugate-phase correction
-
-![Breast patch correction comparison](assets/breast-examples.png)
+![Matched breast MRI patches in volunteers V5 and V4 with the same four reconstruction methods](assets/isc-presentation-tissue-detail.png)
 
 ## Reproduce the abstract
 

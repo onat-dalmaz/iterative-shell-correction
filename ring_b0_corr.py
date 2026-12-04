@@ -104,10 +104,10 @@ class _ResidualFit:
         return to_zxy(field.astype(np.float32)), to_zxy(self.count)
 
 
-def _pass(volume, timing, voxel_mm, cache_dir):
+def _pass(volume, timing, voxel_mm, cache_dir, require_abstract_shells):
     bank = TimeBank(volume, timing, dt_ms=0.6)
-    if bank.N != 16:
-        raise ValueError(f"the reported workflow requires 16 shells; this timing map gives {bank.N}")
+    if require_abstract_shells and bank.N != SETTINGS["shells"]:
+        raise ValueError(f"the abstract workflow requires 16 shells; this timing map gives {bank.N}")
     table = noise_floor_table(timing, volume.shape, voxel_mm, bank.N, bank.t_max, cache_dir)
     sizes, _ = kernel_schedule(table)
     kernels = [None] + [Kern(size) for size in sizes[1:]]
@@ -136,7 +136,7 @@ def _pass(volume, timing, voxel_mm, cache_dir):
         fit.add(r, increment, horizon.L)
         thresholds.append(threshold)
     residual_field, count = fit.result()
-    info = {"t_eff_ms": [float(t) * 1e3 for t in bank.t_eff],
+    info = {"shells": bank.N, "t_eff_ms": [float(t) * 1e3 for t in bank.t_eff],
             "kernel_schedule_zxy": [None] + [list(size) for size in sizes[1:]],
             "c2_noise_q99": thresholds, "rings_used": fit.used,
             "noise_floor_q99": table["q99"]}
@@ -156,17 +156,23 @@ def _smooth_update(field, weight):
         if scale == 1:
             support = smoothed_weight >= np.float32(1e-3) * smoothed_weight.max()
         denominator += np.float32(alpha) * smoothed_weight
-    epsilon = np.float32(1e-6) * denominator.max()
+    peak = denominator.max()
+    if peak == 0:
+        return np.zeros_like(field), np.zeros_like(field, dtype=bool)
+    epsilon = np.float32(1e-6) * peak
     return (numerator / (denominator + epsilon)).astype(np.float32), support
 
 
-def correct(volume, timing, *, voxel_mm=None, cache_dir=None):
+def correct(volume, timing, *, voxel_mm=None, cache_dir=None, require_abstract_shells=True):
     """Return image, accumulated CP field, effective field and iteration info.
 
     The effective field adds the final applied shell-phase slope to the
     accumulated CP field. The latter is the map shown in Figure 5.
+    Pass require_abstract_shells=False to use the incoming readout's shell count.
     """
     vol, tm = _validate(volume, timing)
+    if not np.any(vol):
+        raise ValueError("volume must contain a nonzero signal")
     voxels = infer_voxel_mm(vol.shape, voxel_mm)
     field = np.zeros(vol.shape, np.float32)
     history = []
@@ -174,7 +180,7 @@ def correct(volume, timing, *, voxel_mm=None, cache_dir=None):
     converged = diverged = False
     for k in range(3):
         corrected = vol if k == 0 else _cp(vol, tm, field)
-        image, _, residual, count, info = _pass(corrected, tm, voxels, cache_dir)
+        image, _, residual, count, info = _pass(corrected, tm, voxels, cache_dir, require_abstract_shells)
         weight = np.abs(image).astype(np.float32) * count
         update, support = _smooth_update(residual, weight)
         step = (np.float32(1.0) * update).astype(np.float32)
@@ -198,9 +204,9 @@ def correct(volume, timing, *, voxel_mm=None, cache_dir=None):
             break
     # Every CP pass starts from vol, including the fresh final shell pass.
     corrected = _cp(vol, tm, field)
-    image, shell_field, _, _, final_info = _pass(corrected, tm, voxels, cache_dir)
+    image, shell_field, _, _, final_info = _pass(corrected, tm, voxels, cache_dir, require_abstract_shells)
     effective = (field + shell_field).astype(np.float32)
-    info = {**SETTINGS, "voxel_mm_zxy": voxels, "iterations": history,
+    info = {**SETTINGS, "shells": final_info["shells"], "voxel_mm_zxy": voxels, "iterations": history,
             "converged": converged, "diverged": diverged, "final_pass": final_info,
             "effective_field": "accumulated CP field + final applied shell-phase slope"}
     return image, field, effective, info

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iterative-shell-correction"
+version = "0.1.0"
+description = "Off-resonance correction for complex center-out MRI"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = ["numpy==1.26.4", "scipy==1.13.1"]
+
+[project.scripts]
+isc = "isc:main"
+
+[tool.setuptools]
+py-modules = ["isc", "ring_b0_corr", "_shells", "autofocus"]

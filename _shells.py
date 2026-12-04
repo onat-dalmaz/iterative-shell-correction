@@ -139,6 +139,8 @@ class TimeBank:
         self.t = np.where(inside, tm, np.float32(self.t_max)).astype(np.float32)
         self.dt = float(dt_ms) * 1e-3
         self.N = int(n) if n is not None else int(math.ceil(self.t_max / self.dt)) + 1
+        if not 2 <= self.N <= 255:
+            raise ValueError("timing must span 2 to 255 shells at 0.6 ms; check that timing is in seconds")
         nz, nx, ny = self.K.shape
         self.shape = (nx, ny, nz)
         total = np.zeros(self.K.shape, np.float32)

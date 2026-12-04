@@ -1,42 +1,66 @@
 # Iterative shell correction
 
-Off-resonance correction for center-out MRI without a separate field-map scan.
+Iterative shell correction (ISC) reduces off-resonance blur in 3D center-out MRI using the complex image and its readout timing. It estimates a field from phase increments between time-segmented k-space shells, updates the correction on the original data, and removes residual shell phase before summing the shells.
 
-**Phantom**
+## Try it
 
-![Phantom: uncorrected, iterative shell correction and measured-field CP reference](assets/phantom-example.png)
-
-**Breast patches**
-
-![Breast patches from central and inferior slices: uncorrected, iterative shell correction and measured-field CP reference](assets/breast-examples.png)
-
-Requires Python 3.10–3.12. NumPy and SciPy are pinned to the experiment versions.
+Python 3.10–3.12. The standalone Python package uses NumPy and SciPy and runs on CPU.
 
 ```bash
-python -m pip install -r requirements.txt
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+isc demo --out demo
 ```
 
-[Example downloads](https://github.com/onat-dalmaz/iterative-shell-correction/releases/tag/ismrm-example-data-v1)
-include one phantom and one volunteer. Save both ZIPs in `example-data/`, then run:
+The demo generates an artificial 3D object with a short center-out readout and 80 Hz of off-resonance. It writes the uncorrected and corrected complex volumes, the timing array, both field outputs and the run record. It checks the workflow without requiring scan data.
+
+## Run your own scan
+
+| Input | What to provide |
+|---|---|
+| `volume.npy` | Finite, coil-combined **complex** image on its native Cartesian reconstruction grid, shape `[z, x, y]`. |
+| `timing_s.npy` | Real, nonnegative sample time relative to the k-space center, in **seconds**, on the **centered Fourier grid** of that image. Use the same axes and shape as the image. |
+| `--spacing-mm` | Voxel spacing in millimeters, in the order `z x y`. |
 
 ```bash
-python -m zipfile -e example-data/example-phantom-standard.zip example-data
-python -m zipfile -e example-data/example-volunteer-S03.zip example-data
-python experiments.py run phantom --inputs example-data/phantom.json --data example-data --case standard_autoshim --out outputs/phantom-example
-python experiments.py score phantom --inputs example-data/phantom.json --data example-data --case standard_autoshim --results outputs/phantom-example --out outputs/phantom-scores
-python experiments.py run volunteers --inputs example-data/volunteers.json --data example-data --case S03 --out outputs/volunteer-example
-python experiments.py score volunteers --inputs example-data/volunteers.json --data example-data --case S03 --results outputs/volunteer-example --out outputs/volunteer-scores
-python plot_figures.py --figures 4 --out outputs/figures
+isc correct volume.npy timing_s.npy --spacing-mm 1.5 0.55 0.55 --out corrected_scan
 ```
 
-Both examples use 16 time windows spaced by 0.6 ms, three residual-field updates
-and final shell demodulation. Volunteer runs also include the autofocus baseline.
+For non-Cartesian data, reconstruct the complex image and prepare the timing map from the trajectory first. A frequency offset `f` encodes phase as `exp(-i 2π f t)` in this convention. Keep the same orientation and FFT centering for both arrays. Use the acquired timing for your scan. A DICOM magnitude image alone is insufficient. If you have raw data, the handoff starts with the complex image, trajectory, sample times, and voxel spacing.
 
-Outputs go to `outputs/`; individual scores are in `case_scores.json`.
-Figure 4 plots the reported five-volunteer results without scan data.
-The full comparisons use three phantom scans and five volunteers; the remaining
-scan arrays and plotting tiles are not included. See [INPUTS.txt](INPUTS.txt) for
-formats, settings and full-cohort commands.
+```python
+import numpy as np
+from isc import correct
 
-The phase-tracking step builds on Brian Hargreaves' [hierarchical shell
-correction](https://github.com/mribri999/timesegmentedphase).
+image, field_hz, effective_hz, info = correct(
+    np.load("volume.npy"),
+    np.load("timing_s.npy"),
+    voxel_mm=(1.5, 0.55, 0.55),
+)
+```
+
+| Output | Meaning |
+|---|---|
+| `corrected.npy` | Complex corrected image on the input grid. |
+| `accumulated_field_hz.npy` | Accumulated field used by conjugate-phase correction. |
+| `effective_field_hz.npy` | Accumulated field plus a summary of the final shell-phase correction. |
+| `run.json` | Shell count, effective times, field-update history, and stopping information. |
+
+The portable entry point chooses the shell count from the readout with 0.6 ms spacing. The residual fit uses eligible shells with effective times of at least 1 ms. Check the recorded shell count and update history, especially on short readouts. The software is for research and has been evaluated on phantom and breast 3D cones data. Pediatric scans and other acquisitions need their own validation. Full 3D volumes can take substantial memory and CPU time.
+
+## Examples from the ISMRM abstract
+
+**Phantom** · uncorrected, ISC, measured-field conjugate-phase correction
+
+![Phantom correction comparison](assets/phantom-example.png)
+
+**Breast patches** · uncorrected, ISC, measured-field conjugate-phase correction
+
+![Breast patch correction comparison](assets/breast-examples.png)
+
+## Reproduce the abstract
+
+The fixed experiment scripts retain their 16-shell configuration. Install their additional figure dependency with `python -m pip install -r requirements.txt`. The [example-data release](https://github.com/onat-dalmaz/iterative-shell-correction/releases/tag/ismrm-example-data-v1) provides one phantom condition and one volunteer. See [INPUTS.txt](INPUTS.txt) for the fixed manifests, scoring, and figure commands. The [original reproduction quickstart](https://github.com/onat-dalmaz/iterative-shell-correction/tree/0b939a11c7b14b234b5fc08c016268dca2f45b81) includes both single-case commands.
+
+Shell phase tracking builds on Brian Hargreaves’ [hierarchical shell correction](https://github.com/mribri999/timesegmentedphase).
